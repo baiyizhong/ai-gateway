@@ -1,79 +1,151 @@
 # AI Gateway
 
-基于 LiteLLM 的 AI 模型网关，支持多模型路由、负载均衡、缓存和监控。
+基于 **LiteLLM SDK + FastAPI** 的 AI 模型网关，支持多模型路由、负载均衡、缓存和监控。
+
+> 无数据库依赖，仅使用 Redis。模型配置支持动态更新。
 
 ---
 
 ## 快速开始
 
-### 本地开发（推荐）
+### 本地开发
 
 ```bash
-make install      # 首次安装依赖
-make dev-deps     # 启动 postgres + redis 容器（暴露 5432/6379 到本机）
-make dev          # 本地启动 LiteLLM，连接上面的容器
+make install      # 安装依赖
+make dev-deps     # 启动 Redis 容器
+make dev          # 启动 AI Gateway
 ```
 
-> `.env` 里 `REDIS_HOST=localhost`、`DATABASE_URL=...@localhost:5432` 对应本地模式。
-
-### Docker 完整模式
+### Docker 模式
 
 ```bash
-make docker-build  # 构建镜像
-make docker-up     # 启动所有服务（litellm + postgres + redis）
-make docker-down   # 停止所有服务
-make docker-logs   # 实时查看日志
+make docker-up    # 启动所有服务
+make docker-down  # 停止
 ```
-
-> Docker 模式通过 `docker-compose.yml` 里的环境变量将 `REDIS_HOST` 和数据库 host 覆盖为容器内网络名。
 
 ---
 
-## 接口验证（curl）
+## 接口验证
 
-网关启动后监听 `http://localhost:4000`，使用 master key 认证。
-
-### Chat Completions - GLM-5
+### Chat Completions
 
 ```bash
 curl -s -X POST http://localhost:4000/v1/chat/completions \
   -H "Authorization: Bearer sk-gateway-master-key-2024" \
   -H "Content-Type: application/json" \
-  -d '{
-    "model": "GLM-5",
-    "messages": [{"role": "user", "content": "用一句话说你好"}],
-    "max_tokens": 500
-  }' \
+  -d '{"model":"GLM-5","messages":[{"role":"user","content":"用一句话说你好"}],"max_tokens":500}' \
   | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['choices'][0]['message']['content'])"
 ```
 
-> ⚠️ GLM-5 是推理模型，内部会先生成 `reasoning_content`，建议 `max_tokens` 设置 500 以上，否则输出内容可能为空。
-
-### 查看完整响应（含推理过程）
+### Embeddings
 
 ```bash
-curl -s -X POST http://localhost:4000/v1/chat/completions \
+curl -s -X POST http://localhost:4000/v1/embeddings \
   -H "Authorization: Bearer sk-gateway-master-key-2024" \
   -H "Content-Type: application/json" \
-  -d '{
-    "model": "GLM-5",
-    "messages": [{"role": "user", "content": "用一句话说你好"}],
-    "max_tokens": 500
-  }' | python3 -m json.tool
+  -d '{"model":"text-embedding-3-small","input":"Hello world"}' \
+  | python3 -m json.tool
 ```
 
-### 查看可用模型列表
+### Images
+
+```bash
+curl -s -X POST http://localhost:4000/v1/images/generations \
+  -H "Authorization: Bearer sk-gateway-master-key-2024" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"dall-e-3","prompt":"A white cat","n":1,"size":"1024x1024"}' \
+  | python3 -m json.tool
+```
+
+### Rerank
+
+```bash
+curl -s -X POST http://localhost:4000/v1/rerank \
+  -H "Authorization: Bearer sk-gateway-master-key-2024" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"rerank-english-v3.0","query":"What is AI?","documents":["AI is artificial intelligence.","I like pizza."]}' \
+  | python3 -m json.tool
+```
+
+### 模型列表
 
 ```bash
 curl -s http://localhost:4000/v1/models \
-  -H "Authorization: Bearer sk-gateway-master-key-2024" \
-  | python3 -m json.tool
+  -H "Authorization: Bearer sk-gateway-master-key-2024" | python3 -m json.tool
 ```
 
 ### 健康检查
 
 ```bash
-curl -s http://localhost:4000/health
+curl -s http://localhost:4000/health | python3 -m json.tool
+```
+
+---
+
+## Admin API（动态配置）
+
+### 添加模型
+
+```bash
+curl -s -X POST http://localhost:4000/admin/v1/models \
+  -H "Authorization: Bearer sk-gateway-master-key-2024" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model_name": "gpt-4o-mini",
+    "provider": "openai",
+    "model_id": "gpt-4o-mini",
+    "api_key_env": "OPENAI_API_KEY_1",
+    "enabled": true
+  }'
+```
+
+### 删除模型
+
+```bash
+curl -s -X DELETE http://localhost:4000/admin/v1/models/gpt-4o-mini \
+  -H "Authorization: Bearer sk-gateway-master-key-2024"
+```
+
+### 黑名单管理
+
+```bash
+# 加入黑名单
+curl -s -X POST http://localhost:4000/admin/v1/blacklist \
+  -H "Authorization: Bearer sk-gateway-master-key-2024" \
+  -H "Content-Type: application/json" \
+  -d '{"token": "sk-user-key-to-block", "reason": "revoked"}'
+
+# 移除黑名单
+curl -s -X DELETE http://localhost:4000/admin/v1/blacklist/<token_hash> \
+  -H "Authorization: Bearer sk-gateway-master-key-2024"
+```
+
+### 限流配置
+
+```bash
+curl -s -X POST http://localhost:4000/admin/v1/rate-limits \
+  -H "Authorization: Bearer sk-gateway-master-key-2024" \
+  -H "Content-Type: application/json" \
+  -d '{"token": "sk-user-key", "model_type": "llm", "rpm_limit": 60}'
+```
+
+---
+
+## 项目结构
+
+```
+src/
+├── gateway.py          # FastAPI 主应用
+├── config.py           # 配置管理（Redis 存储）
+├── router.py           # LiteLLM Router 管理
+├── auth.py             # 认证中间件
+└── routes/
+    ├── chat.py         # /v1/chat/completions
+    ├── embeddings.py   # /v1/embeddings
+    ├── images.py       # /v1/images/generations
+    ├── rerank.py       # /v1/rerank
+    ├── models.py       # /v1/models
+    └── admin.py        # /admin/v1/*
 ```
 
 ---
@@ -81,18 +153,5 @@ curl -s http://localhost:4000/health
 ## 测试
 
 ```bash
-make test         # 运行单元 + 集成测试
-make test-unit    # 仅运行属性测试
-make test-int     # 仅运行集成测试
+make test
 ```
-
----
-
-## 配置说明
-
-| 文件 | 用途 |
-|------|------|
-| `config/config.local.yaml` | 本地开发配置（`make dev` 使用） |
-| `config/config.yaml` | 完整生产配置 |
-| `.env` | 环境变量（API keys、数据库、Redis） |
-| `.env.example` | 环境变量模板 |

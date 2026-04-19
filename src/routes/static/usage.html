@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Token 用量统计 - AI Gateway</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: #f5f7fa;
+            color: #333;
+            line-height: 1.6;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px 0;
+            margin-bottom: 30px;
+        }
+        header h1 {
+            font-size: 28px;
+            font-weight: 600;
+        }
+        header p {
+            opacity: 0.9;
+            margin-top: 8px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .stat-card {
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .stat-card h3 {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .stat-card .value {
+            font-size: 32px;
+            font-weight: 700;
+            color: #333;
+        }
+        .stat-card .change {
+            font-size: 13px;
+            margin-top: 8px;
+        }
+        .stat-card .change.positive { color: #10b981; }
+        .stat-card .change.negative { color: #ef4444; }
+        
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            margin-bottom: 20px;
+        }
+        .card h2 {
+            font-size: 18px;
+            margin-bottom: 20px;
+            color: #333;
+        }
+        
+        .filters {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .filter-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .filter-group label {
+            font-size: 14px;
+            color: #666;
+        }
+        select, input {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 14px;
+            background: white;
+        }
+        select:focus, input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        button {
+            padding: 8px 16px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #5a6fd6;
+        }
+        
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            font-weight: 600;
+            color: #666;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        td {
+            font-size: 14px;
+        }
+        tr:hover {
+            background: #f9fafb;
+        }
+        .token-bar {
+            display: flex;
+            height: 8px;
+            border-radius: 4px;
+            overflow: hidden;
+            background: #e5e7eb;
+            margin-top: 4px;
+        }
+        .token-bar .input {
+            background: #667eea;
+        }
+        .token-bar .output {
+            background: #764ba2;
+        }
+        
+        .tabs {
+            display: flex;
+            border-bottom: 2px solid #eee;
+            margin-bottom: 20px;
+        }
+        .tab {
+            padding: 12px 24px;
+            cursor: pointer;
+            font-size: 14px;
+            color: #666;
+            border-bottom: 2px solid transparent;
+            margin-bottom: -2px;
+            transition: all 0.2s;
+        }
+        .tab:hover {
+            color: #333;
+        }
+        .tab.active {
+            color: #667eea;
+            border-bottom-color: #667eea;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+        .error {
+            background: #fef2f2;
+            color: #dc2626;
+            padding: 16px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        
+        .model-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            background: #e0e7ff;
+            color: #4338ca;
+            margin-right: 4px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>Token 用量统计</h1>
+            <p>实时监控 API 调用与 Token 消耗</p>
+        </div>
+    </header>
+    
+    <div class="container">
+        <div class="filters card">
+            <div class="filter-group">
+                <label>时间范围：</label>
+                <select id="daysSelect">
+                    <option value="7">最近 7 天</option>
+                    <option value="14">最近 14 天</option>
+                    <option value="30">最近 30 天</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>用户：</label>
+                <select id="userSelect">
+                    <option value="">全部用户</option>
+                </select>
+            </div>
+            <button onclick="loadData()">刷新数据</button>
+        </div>
+        
+        <div id="errorBox" class="error" style="display: none;"></div>
+        
+        <div class="stats-grid">
+            <div class="stat-card">
+                <h3>总 Token 数</h3>
+                <div class="value" id="totalTokens">-</div>
+                <div class="change" id="totalTokensChange"></div>
+            </div>
+            <div class="stat-card">
+                <h3>输入 Token</h3>
+                <div class="value" id="inputTokens">-</div>
+            </div>
+            <div class="stat-card">
+                <h3>输出 Token</h3>
+                <div class="value" id="outputTokens">-</div>
+            </div>
+            <div class="stat-card">
+                <h3>请求总数</h3>
+                <div class="value" id="totalRequests">-</div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <h2>用量趋势</h2>
+            <div class="chart-container">
+                <canvas id="trendChart"></canvas>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="tabs">
+                <div class="tab active" data-tab="by-user">按用户</div>
+                <div class="tab" data-tab="by-channel">按渠道</div>
+                <div class="tab" data-tab="by-user-channel">用户+渠道</div>
+                <div class="tab" data-tab="by-model">按模型</div>
+            </div>
+
+            <div id="by-user-tab">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>用户 ID</th>
+                            <th>输入 Token</th>
+                            <th>输出 Token</th>
+                            <th>总 Token</th>
+                            <th>请求数</th>
+                            <th>占比</th>
+                        </tr>
+                    </thead>
+                    <tbody id="userTableBody">
+                        <tr><td colspan="6" class="loading">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div id="by-channel-tab" style="display: none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>渠道</th>
+                            <th>输入 Token</th>
+                            <th>输出 Token</th>
+                            <th>总 Token</th>
+                            <th>请求数</th>
+                            <th>占比</th>
+                        </tr>
+                    </thead>
+                    <tbody id="channelTableBody">
+                        <tr><td colspan="6" class="loading">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div id="by-user-channel-tab" style="display: none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>用户 ID</th>
+                            <th>渠道</th>
+                            <th>输入 Token</th>
+                            <th>输出 Token</th>
+                            <th>总 Token</th>
+                            <th>请求数</th>
+                        </tr>
+                    </thead>
+                    <tbody id="userChannelTableBody">
+                        <tr><td colspan="6" class="loading">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div id="by-model-tab" style="display: none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>模型</th>
+                            <th>Provider</th>
+                            <th>输入 Token</th>
+                            <th>输出 Token</th>
+                            <th>总 Token</th>
+                        </tr>
+                    </thead>
+                    <tbody id="modelTableBody">
+                        <tr><td colspan="5" class="loading">加载中...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+        <div class="card">
+            <h2>用量分布</h2>
+            <div class="chart-container">
+                <canvas id="distributionChart"></canvas>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const API_BASE = window.location.origin;
+        let trendChart = null;
+        let distributionChart = null;
+        
+        // Tab 切换
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+
+                const tabName = tab.dataset.tab;
+                document.getElementById('by-user-tab').style.display = tabName === 'by-user' ? 'block' : 'none';
+                document.getElementById('by-channel-tab').style.display = tabName === 'by-channel' ? 'block' : 'none';
+                document.getElementById('by-user-channel-tab').style.display = tabName === 'by-user-channel' ? 'block' : 'none';
+                document.getElementById('by-model-tab').style.display = tabName === 'by-model' ? 'block' : 'none';
+            });
+        });
+        
+        // 格式化数字
+        function formatNumber(num) {
+            if (num >= 1000000) return (num / 1000000).toFixed(2) + 'M';
+            if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+            return num.toString();
+        }
+        
+        // 显示错误
+        function showError(message) {
+            const errorBox = document.getElementById('errorBox');
+            errorBox.textContent = message;
+            errorBox.style.display = 'block';
+        }
+        
+        // 隐藏错误
+        function hideError() {
+            document.getElementById('errorBox').style.display = 'none';
+        }
+        
+        // 加载数据
+        async function loadData() {
+            hideError();
+            const days = document.getElementById('daysSelect').value;
+            
+            try {
+                const response = await fetch(`${API_BASE}/usage/summary?days=${days}`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                
+                // 更新统计卡片
+                document.getElementById('totalTokens').textContent = formatNumber(data.total_tokens);
+                document.getElementById('inputTokens').textContent = formatNumber(data.total_input_tokens);
+                document.getElementById('outputTokens').textContent = formatNumber(data.total_output_tokens);
+                document.getElementById('totalRequests').textContent = formatNumber(data.total_requests);
+                
+                // 更新用户选择器
+                const userSelect = document.getElementById('userSelect');
+                const currentUser = userSelect.value;
+                userSelect.innerHTML = '<option value="">全部用户</option>';
+                Object.keys(data.by_user).forEach(user => {
+                    const option = document.createElement('option');
+                    option.value = user;
+                    option.textContent = user;
+                    if (user === currentUser) option.selected = true;
+                    userSelect.appendChild(option);
+                });
+                
+                // 更新趋势图
+                updateTrendChart(data.by_date);
+                
+                // 更新用户表格
+                updateUserTable(data.by_user, data.total_tokens);
+
+                // 更新渠道表格
+                updateChannelTable(data.by_channel, data.total_tokens);
+
+                // 更新用户+渠道表格
+                updateUserChannelTable(data.by_user_channel);
+
+                // 更新模型表格
+                updateModelTable(data.by_model);
+                
+                // 更新分布图
+                updateDistributionChart(data.by_user, data.by_model);
+                
+            } catch (error) {
+                showError(`加载数据失败: ${error.message}`);
+            }
+        }
+        
+        // 更新趋势图
+        function updateTrendChart(byDate) {
+            const ctx = document.getElementById('trendChart').getContext('2d');
+            
+            if (trendChart) trendChart.destroy();
+            
+            const labels = byDate.map(d => d.date);
+            const inputData = byDate.map(d => d.input_tokens);
+            const outputData = byDate.map(d => d.output_tokens);
+            
+            trendChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '输入 Token',
+                            data: inputData,
+                            borderColor: '#667eea',
+                            backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                            fill: true,
+                            tension: 0.4,
+                        },
+                        {
+                            label: '输出 Token',
+                            data: outputData,
+                            borderColor: '#764ba2',
+                            backgroundColor: 'rgba(118, 75, 162, 0.1)',
+                            fill: true,
+                            tension: 0.4,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: value => formatNumber(value)
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 更新用户表格
+        function updateUserTable(byUser, totalTokens) {
+            const tbody = document.getElementById('userTableBody');
+
+            if (Object.keys(byUser).length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="loading">暂无数据</td></tr>';
+                return;
+            }
+
+            const sortedUsers = Object.entries(byUser)
+                .sort((a, b) => (b[1].input_tokens + b[1].output_tokens) - (a[1].input_tokens + a[1].output_tokens));
+
+            tbody.innerHTML = sortedUsers.map(([user, stats]) => {
+                const total = stats.input_tokens + stats.output_tokens;
+                const percent = totalTokens > 0 ? ((total / totalTokens) * 100).toFixed(1) : 0;
+                const inputPercent = total > 0 ? (stats.input_tokens / total * 100) : 0;
+                const outputPercent = total > 0 ? (stats.output_tokens / total * 100) : 0;
+
+                return `
+                    <tr>
+                        <td><code>${user}</code></td>
+                        <td>${formatNumber(stats.input_tokens)}</td>
+                        <td>${formatNumber(stats.output_tokens)}</td>
+                        <td>
+                            ${formatNumber(total)}
+                            <div class="token-bar">
+                                <div class="input" style="width: ${inputPercent}%"></div>
+                                <div class="output" style="width: ${outputPercent}%"></div>
+                            </div>
+                        </td>
+                        <td>${formatNumber(stats.requests)}</td>
+                        <td>${percent}%</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // 更新渠道表格
+        function updateChannelTable(byChannel, totalTokens) {
+            const tbody = document.getElementById('channelTableBody');
+
+            if (Object.keys(byChannel).length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="loading">暂无数据</td></tr>';
+                return;
+            }
+
+            const sortedChannels = Object.entries(byChannel)
+                .sort((a, b) => (b[1].input_tokens + b[1].output_tokens) - (a[1].input_tokens + a[1].output_tokens));
+
+            tbody.innerHTML = sortedChannels.map(([channel, stats]) => {
+                const total = stats.input_tokens + stats.output_tokens;
+                const percent = totalTokens > 0 ? ((total / totalTokens) * 100).toFixed(1) : 0;
+
+                return `
+                    <tr>
+                        <td><span class="model-badge">${channel}</span></td>
+                        <td>${formatNumber(stats.input_tokens)}</td>
+                        <td>${formatNumber(stats.output_tokens)}</td>
+                        <td>${formatNumber(total)}</td>
+                        <td>${formatNumber(stats.requests)}</td>
+                        <td>${percent}%</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // 更新用户+渠道表格
+        function updateUserChannelTable(byUserChannel) {
+            const tbody = document.getElementById('userChannelTableBody');
+
+            if (Object.keys(byUserChannel).length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" class="loading">暂无数据</td></tr>';
+                return;
+            }
+
+            const sortedItems = Object.values(byUserChannel)
+                .sort((a, b) => (b.input_tokens + b.output_tokens) - (a.input_tokens + a.output_tokens));
+
+            tbody.innerHTML = sortedItems.map(item => {
+                const total = item.input_tokens + item.output_tokens;
+
+                return `
+                    <tr>
+                        <td><code>${item.user_id}</code></td>
+                        <td><span class="model-badge">${item.channel}</span></td>
+                        <td>${formatNumber(item.input_tokens)}</td>
+                        <td>${formatNumber(item.output_tokens)}</td>
+                        <td>${formatNumber(total)}</td>
+                        <td>${formatNumber(item.requests)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+        
+        // 更新模型表格
+        function updateModelTable(byModel) {
+            const tbody = document.getElementById('modelTableBody');
+            
+            if (Object.keys(byModel).length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="loading">暂无数据</td></tr>';
+                return;
+            }
+            
+            const sortedModels = Object.entries(byModel)
+                .sort((a, b) => (b[1].input + b[1].output) - (a[1].input + a[1].output));
+            
+            tbody.innerHTML = sortedModels.map(([model, stats]) => {
+                const total = stats.input + stats.output;
+                return `
+                    <tr>
+                        <td><span class="model-badge">${model}</span></td>
+                        <td>${stats.provider || '-'}</td>
+                        <td>${formatNumber(stats.input)}</td>
+                        <td>${formatNumber(stats.output)}</td>
+                        <td>${formatNumber(total)}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+        
+        // 更新分布图
+        function updateDistributionChart(byUser, byModel) {
+            const ctx = document.getElementById('distributionChart').getContext('2d');
+            
+            if (distributionChart) distributionChart.destroy();
+            
+            const modelData = Object.entries(byModel)
+                .sort((a, b) => (b[1].input + b[1].output) - (a[1].input + a[1].output))
+                .slice(0, 10);
+            
+            distributionChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: modelData.map(([model]) => model),
+                    datasets: [{
+                        data: modelData.map(([, stats]) => stats.input + stats.output),
+                        backgroundColor: [
+                            '#667eea', '#764ba2', '#f093fb', '#f5576c',
+                            '#4facfe', '#00f2fe', '#43e97b', '#38f9d7',
+                            '#fa709a', '#fee140'
+                        ],
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => {
+                                    const value = context.raw;
+                                    return `${context.label}: ${formatNumber(value)} tokens`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 初始加载
+        loadData();
+        
+        // 定时刷新（每分钟）
+        setInterval(loadData, 60000);
+    </script>
+</body>
+</html>
