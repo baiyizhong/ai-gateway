@@ -1,0 +1,59 @@
+# 本地开发配置
+# 启动方式：make dev
+# 前提：本地已运行 PostgreSQL（5432）和 Redis（6379）
+# 快速启动依赖服务：make dev-deps
+
+model_list:
+  # GLM-5（Z.ai / EdgeFN）- 纯语言模型
+  - model_name: GLM-5
+    litellm_params:
+      model: openai/GLM-5
+      api_key: os.environ/EDGEFN_API_KEY
+      api_base: https://api.edgefn.net/v1
+
+  # GLM-4.5V（多模态图片理解）
+  - model_name: GLM-4.5V
+    litellm_params:
+      model: openai/GLM-4.5V
+      api_key: os.environ/EDGEFN_API_KEY
+      api_base: https://api.edgefn.net/v1
+
+  # OpenAI（需要真实 key）
+  - model_name: gpt-4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY_1
+
+  # Anthropic（需要真实 key）
+  - model_name: claude-3-5-sonnet
+    litellm_params:
+      model: anthropic/claude-3-5-sonnet-20241022
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 3
+  retry_after: 5
+  allowed_fails: 5
+  cooldown_time: 60
+  timeout: 30
+
+litellm_settings:
+  cache: true
+  cache_params:
+    type: redis
+    host: os.environ/REDIS_HOST
+    port: 6379
+    password: os.environ/REDIS_PASSWORD
+    ttl: 3600
+    supported_call_types:
+      - acompletion
+      - aembedding
+      - aimage_generation
+  json_logs: false
+  log_raw_request_response: false
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true

@@ -1,0 +1,31 @@
+# 环境变量（含真实密钥，不提交）
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.hypothesis/
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# TLS 证书（私钥不提交）
+nginx/certs/*.key
+nginx/certs/*.crt
+nginx/certs/*.pem
+
+# Docker 构建缓存
+.dockerignore
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# macOS
+.DS_Store
